@@ -58,3 +58,5 @@ nav .on{color:var(--acc);border-top-color:var(--acc)}
 .intro .dots i{width:9px;height:9px;border-radius:50%;background:var(--line)}
 .intro .dots i.on{background:var(--acc);width:26px;border-radius:5px}
 .toast.upd{bottom:calc(150px + env(safe-area-inset-bottom,0px))}
+select{font:inherit;width:100%;box-sizing:border-box;border:2px solid var(--line);border-radius:12px;padding:11px;background:var(--card);color:var(--tx)}
+.seg .on.a{border-color:var(--acc);background:var(--accbg)}

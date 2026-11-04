@@ -2,19 +2,22 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 import Intro, { seenIntro, markIntro } from './Intro.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { D, toN, toS, todayN, fmt, short, dm, days, after, cycleAt, info, extend, startState } from './logic.js';
+import { hijriOk, MONTHS, hLabel, hRange, toHijri, fromHijri } from './hijri.js';
 
 const KEY = 'jadwali_v1';
 const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && s.cycles && s.cycles.length ? s : null; } catch { return null; } };
 const byDate = (a, b) => (a.date < b.date ? -1 : 1);
 
-function EvRow({ s, e, del, onOk, onDel }) {
+function EvRow({ s, e, del, off, onOk, onDel, onEdit }) {
   const d = toN(e.date), i = info(s, d);
   return (
     <div className="card">
       <b>{e.title}</b>
-      <div className="mut">{short(d)}</div>
+      <div className="mut">{short(d)}{hijriOk ? '، ' + hLabel(d, off) : ''}</div>
+      {e.h && <div className="chg"><span>⚠ تاريخ هجري تقريبي، راجعه بعد إعلان الرؤية</span></div>}
       <span className={'pill ' + (i.work ? 'w' : 'l')}>{i.work ? '⚠ بتقع في الشغل، يوم ' + i.day : '✓ بتقع في إجازتك، يوم ' + i.day}</span>
       {e.chg && <div className="chg"><span>⚠ اتغيّرت بعد التعديل، كانت {e.chg}</span><button className="btn ghost" onClick={() => onOk(e.id)}>تمام</button></div>}
+      {del && <div style={{ marginTop: 8 }}><label className="mut">تعديل التاريخ</label><input type="date" value={e.date} onChange={(ev) => ev.target.value && onEdit(e.id, ev.target.value)} /></div>}
       {del && <button className="lnk" onClick={() => onDel(e.id)}>حذف المناسبة</button>}
     </div>
   );
@@ -46,6 +49,9 @@ export default function App() {
   const [my, setMy] = useState(() => { const d = new Date(todayN() * D); return { y: d.getUTCFullYear(), m: d.getUTCMonth() }; });
   const [evt, setEvt] = useState('');
   const [rs, setRs] = useState(false);
+  const [hm, setHm] = useState(false);
+  const [hf, setHf] = useState(() => (hijriOk ? toHijri(todayN()) : { d: 1, m: 1, y: 1447 }));
+  const [viaH, setViaH] = useState(false);
   const [toast, setToast] = useState(null);
   const undo = useRef(null);
   const bk = useRef(null);
@@ -78,8 +84,16 @@ export default function App() {
 
   const okEv = (id) => setS({ ...s, events: s.events.map((e) => (e.id === id ? { ...e, chg: undefined } : e)) });
   const delEv = (id) => setS({ ...s, events: s.events.filter((e) => e.id !== id) });
+  const editEv = (id, date) => setS({ ...s, events: s.events.map((e) => (e.id === id ? { ...e, date, h: undefined, chg: undefined } : e)) });
+  const goH = () => {
+    const y = +hf.y;
+    const n = y >= 1300 && y <= 1600 ? fromHijri(y, +hf.m, +hf.d, off) : null;
+    if (n == null) { setToast({ t: 'التاريخ ده مش موجود (ممكن الشهر يكون 29 يوم)' }); return; }
+    const g = new Date(n * D);
+    setSel(n); setViaH(true); setMy({ y: g.getUTCFullYear(), m: g.getUTCMonth() });
+  };
   const addEv = () => {
-    setS({ ...s, seq: s.seq + 1, events: [...s.events, { id: s.seq, date: toS(sel), title: evt.trim() || 'مناسبة' }] });
+    setS({ ...s, seq: s.seq + 1, events: [...s.events, { id: s.seq, date: toS(sel), title: evt.trim() || 'مناسبة', ...(viaH ? { h: true } : {}) }] });
     setEvt(''); setToast({ t: 'اتحفظت المناسبة' });
   };
   const confirmDelay = () => {
@@ -99,6 +113,8 @@ export default function App() {
   const reset = () => { if (rs) { setS(null); setRs(false); } else setRs(true); };
 
   const t = todayN();
+  const st = s.settings || {}, off = st.hOff || 0;
+  const setSt = (p) => setS({ ...s, settings: { ...st, ...p } });
 
   const home = () => {
     const i = info(s, t), c = cycleAt(s, t), left = i.pEnd - t + 1, o = t - c.start;
@@ -110,13 +126,14 @@ export default function App() {
         <div className="num">{i.day}<span>من {i.n}</span></div>
         <div className="rib">{Array.from({ length: 2 * c.n }, (_, x) => <i key={x} className={(x < c.n ? 'rw' : 'rl') + (x < o ? ' p' : '') + (x === o ? ' t' : '')} />)}</div>
         <div className="nx">{i.work ? 'هتنزل' : 'هترجع الشغل'} {after(left)}</div>
-        <div className="mut">{short(i.pEnd + 1)}</div>
+        <div className="mut">{short(i.pEnd + 1)}{hijriOk ? '، ' + hLabel(i.pEnd + 1, off) : ''}</div>
+        {hijriOk && <div className="mut">النهارده: {hLabel(t, off)} هـ</div>}
       </div>
       <div className="row">
         <button className="btn" onClick={() => go('cal')}>اختار تاريخ</button>
         {i.work && <button className="btn sec" onClick={() => { setK(1); setSheet('delay'); }}>اتأخرت في الشغل</button>}
       </div>
-      {up.length > 0 && <><h2 className="h2">مناسبات جاية</h2>{up.map((e) => <EvRow key={e.id} s={s} e={e} onOk={okEv} />)}</>}
+      {up.length > 0 && <><h2 className="h2">مناسبات جاية</h2>{up.map((e) => <EvRow key={e.id} s={s} e={e} off={off} onOk={okEv} />)}</>}
     </>);
   };
 
@@ -125,6 +142,7 @@ export default function App() {
     return (
       <div className={'hero ' + (i.work ? 'work' : 'leave')}>
         <div className="tag">{short(d)}</div>
+        {hijriOk && <div className="mut">{hLabel(d, off)} هـ{d - t > 25 ? ' (تقريبي)' : ''}</div>}
         <div className="big">يوم {i.day} من {i.work ? 'شغلك' : 'إجازتك'}</div>
         <div>{i.work ? 'الشغل ده' : 'الإجازة دي'} من {dm(i.pStart)} لحد {dm(i.pEnd)} ({days(i.n)})</div>
         <span className="badge">{conf ? 'مؤكد' : 'حسب جدولك المعتاد'}</span>
@@ -141,19 +159,31 @@ export default function App() {
     const step = (v) => { let mm = m + v, yy = y; if (mm < 0) { mm = 11; yy--; } if (mm > 11) { mm = 0; yy++; } setMy({ y: yy, m: mm }); };
     return (<>
       <h1 className="h">التقويم</h1>
-      <div className="mh"><button onClick={() => step(-1)}>السابق</button><b>{fmt(first, { month: 'long', year: 'numeric' })}</b><button onClick={() => step(1)}>التالي</button></div>
+      <div className="mh"><button onClick={() => step(-1)}>السابق</button><div style={{ textAlign: 'center' }}><b>{fmt(first, { month: 'long', year: 'numeric' })}</b>{hijriOk && <div className="mut">{hRange(first, dim, off)}</div>}</div><button onClick={() => step(1)}>التالي</button></div>
       <div className="cal">
         {['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'].map((x) => <div key={x} className="wd">{x}</div>)}
         {Array.from({ length: off }, (_, x) => <div key={'o' + x} />)}
         {Array.from({ length: dim }, (_, x) => {
           const d = first + x, i = info(s, d);
-          return <button key={d} aria-label={short(d)} onClick={() => setSel(d)} className={'c ' + (i.work ? 'w' : 'l') + (d === t ? ' t' : '') + (d === sel ? ' s' : '') + (evd.has(d) ? ' e' : '')}>{x + 1}<small>{i.work ? 'ش' : 'إ'}</small></button>;
+          return <button key={d} aria-label={short(d)} onClick={() => { setSel(d); setViaH(false); }} className={'c ' + (i.work ? 'w' : 'l') + (d === t ? ' t' : '') + (d === sel ? ' s' : '') + (evd.has(d) ? ' e' : '')}>{x + 1}<small>{(i.work ? 'ش' : 'إ') + (st.hCells && hijriOk ? ' ' + toHijri(d, off).d : '')}</small></button>;
         })}
       </div>
       <div className="leg"><span><i style={{ background: 'var(--work)' }} />شغل (ش)</span><span><i style={{ background: 'var(--leave)' }} />إجازة (إ)</span><span>نقطة حمرا = مناسبة</span></div>
+      {hijriOk && <div className="seg" style={{ margin: '4px 0 10px' }}><button className={hm ? '' : 'on a'} onClick={() => setHm(false)}>تاريخ ميلادي</button><button className={hm ? 'on a' : ''} onClick={() => setHm(true)}>تاريخ هجري</button></div>}
+      {hm && hijriOk ? (
+        <div style={{ marginBottom: 14 }}>
+          <div className="row">
+            <select aria-label="اليوم" value={hf.d} onChange={(e) => setHf({ ...hf, d: +e.target.value })}>{Array.from({ length: 30 }, (_, x) => <option key={x} value={x + 1}>{x + 1}</option>)}</select>
+            <select aria-label="الشهر" value={hf.m} onChange={(e) => setHf({ ...hf, m: +e.target.value })} style={{ flex: 2 }}>{MONTHS.map((n, x) => <option key={x} value={x + 1}>{n}</option>)}</select>
+            <input aria-label="السنة" type="number" inputMode="numeric" value={hf.y} onChange={(e) => setHf({ ...hf, y: e.target.value })} />
+          </div>
+          <button className="btn" onClick={goH} style={{ width: '100%', marginTop: 10 }}>اعرض اليوم</button>
+        </div>
+      ) : <>
       <label className="mut" htmlFor="dp">أو اكتب التاريخ</label>
       <input type="date" id="dp" value={sel ? toS(sel) : ''} style={{ margin: '6px 0 14px' }}
-        onChange={(e) => { if (!e.target.value) return; const n = toN(e.target.value), d = new Date(n * D); setSel(n); setMy({ y: d.getUTCFullYear(), m: d.getUTCMonth() }); }} />
+        onChange={(e) => { if (!e.target.value) return; const n = toN(e.target.value), d = new Date(n * D); setSel(n); setViaH(false); setMy({ y: d.getUTCFullYear(), m: d.getUTCMonth() }); }} />
+      </>}
       {sel ? result(sel) : <p className="mut">دوس على أي يوم وهقولك هو يوم كام من شغلك أو إجازتك.</p>}
     </>);
   };
@@ -161,13 +191,17 @@ export default function App() {
   const evs = () => {
     const l = s.events.slice().sort(byDate);
     return (<><h1 className="h">مناسباتي</h1>
-      {l.length ? l.map((e) => <EvRow key={e.id} s={s} e={e} del onOk={okEv} onDel={delEv} />)
+      {l.length ? l.map((e) => <EvRow key={e.id} s={s} e={e} del off={off} onOk={okEv} onDel={delEv} onEdit={editEv} />)
         : <div className="card"><p>لسه مفيش مناسبات محفوظة.</p><button className="btn" onClick={() => go('cal')}>اختار تاريخ واحفظه</button></div>}
     </>);
   };
 
   const more = () => (<>
     <h1 className="h">المزيد</h1>
+    {hijriOk && <div className="card"><b>التاريخ الهجري</b>
+      <p className="mut">النهارده: {hLabel(t, off)} هـ. لو مختلف عن المعلن عندك، صحّحه بيوم (+ يقدّمه، − يأخّره).</p>
+      <div className="step"><button onClick={() => setSt({ hOff: Math.max(-1, off - 1) })} aria-label="يوم أقل">−</button><b>{off > 0 ? '+' + off : off}</b><button onClick={() => setSt({ hOff: Math.min(1, off + 1) })} aria-label="يوم أكتر">+</button></div>
+      <label style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 14 }}><input type="checkbox" checked={!!st.hCells} onChange={(e) => setSt({ hCells: e.target.checked })} style={{ width: 22, height: 22 }} />اعرض اليوم الهجري في التقويم</label></div>}
     <div className="card"><b>شرح التطبيق</b><p className="mut">شاشات سريعة تعرّفك التطبيق بيعمل إيه.</p>
       <button className="btn sec" onClick={() => setIntro(true)} style={{ width: '100%' }}>اعرض الشرح</button></div>
     <div className="card"><b>ضبط الجدول من الأول</b><p className="mut">لو الأرقام مش مظبوطة، قول أنت النهارده في أنهي يوم وأنا أظبط الباقي. المناسبات بتفضل زي ما هي.</p>
