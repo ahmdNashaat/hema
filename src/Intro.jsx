@@ -14,7 +14,7 @@ const slides = [
     v: <div className="hero leave" style={{ margin: 0 }}><div className="tag">الخميس 12 نوفمبر</div><div className="big">يوم 2 من إجازتك</div></div> },
   { t: 'احفظ مناسباتك', p: 'احفظ العزومة وتاريخها، والتطبيق يقولك بتقع في شغلك ولا إجازتك، ويحذّرك لو جدولك اتغيّر.',
     v: <div><span className="pill l">✓ بتقع في إجازتك، يوم 4</span></div> },
-  { t: 'اتأخرت في الشغل؟', p: 'دوس «اتأخرت في الشغل» وحدد الأيام الزيادة، وكل التواريخ بتتحدّث لوحدها. وتقدر تتراجع.',
+  { t: 'لما الجدول يتغيّر', p: 'اتأخرت في الشغل أو واخد إجازة؟ سجّلها وكل التواريخ بتتحدّث لوحدها، وتقدر تتراجع.',
     v: <><div className="step"><button disabled aria-hidden="true">−</button><b>1</b><button disabled aria-hidden="true">+</button></div>
       <p className="mut" style={{ textAlign: 'center', margin: 0 }}>بياناتك على موبايلك بس، والتطبيق شغال من غير نت.</p></> },
 ];

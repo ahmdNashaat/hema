@@ -60,3 +60,10 @@ nav .on{color:var(--acc);border-top-color:var(--acc)}
 .toast.upd{bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 select{font:inherit;width:100%;box-sizing:border-box;border:2px solid var(--line);border-radius:12px;padding:11px;background:var(--card);color:var(--tx)}
 .seg .on.a{border-color:var(--acc);background:var(--accbg)}
+
+.hero.out{--c:var(--acc);--b:var(--accbg)}
+.rib .ro{background:linear-gradient(to left,var(--work) 37.5%,var(--leave) 37.5%)}
+.c.ks{background:linear-gradient(180deg,var(--leavebg) 37.5%,var(--workbg) 37.5%)}
+.c.o{background:linear-gradient(180deg,var(--workbg) 37.5%,var(--leavebg) 37.5%)}
+.pill.o{background:var(--accbg);color:var(--acc)}
+.seg button span{display:block;font-weight:500;font-size:14px;color:var(--mut)}

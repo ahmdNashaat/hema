@@ -34,6 +34,28 @@ export function extend(s, k, t) {
 }
 
 export function startState(o, prev) {
+  const base = { events: prev ? prev.events : [], seq: prev ? prev.seq : 1, settings: prev ? prev.settings : undefined };
+  if (o.mode === 'shift') return { ...base, mode: 'shift', sh: { anchor: o.anchor, off: prev && prev.sh ? prev.sh.off : [] } };
   const t = todayN(), start = o.work ? t - (o.day - 1) : t - o.n - (o.day - 1);
-  return { n: o.n, cycles: [{ start, n: o.n }], events: prev ? prev.events : [], seq: prev ? prev.seq : 1 };
+  return { ...base, mode: 'stay', n: o.n, cycles: [{ start, n: o.n }] };
+}
+
+// ---- Shift system: 24h shift starting 09:00, then 48h rest (fixed 3-day cycle) ----
+// A shift "starts" on day d when it is on the cycle and not cancelled by an absence range.
+// off = [{ a, b, t }] day-number ranges (t: 'e' emergency/casual, 'v' annual leave) that cancel shifts starting inside them.
+// Each day is one of: 'shift' (actual work), 'out' (finishing work in the morning and going home), 'rest' (free).
+const shiftOn = (s, x) => ((x - s.sh.anchor) % 3 + 3) % 3 === 0 && !s.sh.off.some((r) => x >= r.a && x <= r.b);
+export const isShift = (s, d) => shiftOn(s, d);
+export function shiftKind(s, d) {
+  if (shiftOn(s, d)) return { kind: 'shift' };
+  if (shiftOn(s, d - 1)) return { kind: 'out' };
+  const r = s.sh.off.find((q) => d >= q.a && d <= q.b);
+  return { kind: 'rest', why: r ? r.t : null };
+}
+
+// Unified day status for both systems.
+export function status(s, d) {
+  if (s.mode === 'shift') return { mode: 'shift', ...shiftKind(s, d) };
+  const i = info(s, d);
+  return { mode: 'stay', ...i, kind: i.work ? 'work' : 'leave' };
 }

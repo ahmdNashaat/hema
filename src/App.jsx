@@ -1,21 +1,30 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import Intro, { seenIntro, markIntro } from './Intro.jsx';
 import { useEffect, useRef, useState } from 'react';
-import { D, toN, toS, todayN, fmt, short, dm, days, after, cycleAt, info, extend, startState } from './logic.js';
+import { D, toN, toS, todayN, fmt, short, dm, days, after, cycleAt, info, extend, startState, status, shiftKind, isShift } from './logic.js';
 import { hijriOk, MONTHS, hLabel, hRange, toHijri, fromHijri } from './hijri.js';
 
 const KEY = 'jadwali_v1';
-const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && s.cycles && s.cycles.length ? s : null; } catch { return null; } };
+const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && (s.mode === 'shift' ? s.sh : s.cycles && s.cycles.length) ? s : null; } catch { return null; } };
 const byDate = (a, b) => (a.date < b.date ? -1 : 1);
+const KIND = { shift: ['w', 'يوم الشيفت (شغل فعلي)'], out: ['o', 'يوم النزول (لسه مخلص شغل ومروح)'], rest: ['l', 'يوم إجازة (راحة)'] };
+const WHY = { v: 'إجازة سنوية', e: 'عارضة/طارئة' };
+function pill(i) {
+  if (i.mode === 'shift') {
+    const [c, l] = KIND[i.kind];
+    return { c, t: (i.kind === 'shift' ? '⚠ ' : '✓ ') + l + (i.why ? '، ' + WHY[i.why] : '') };
+  }
+  return i.work ? { c: 'w', t: '⚠ بتقع في الشغل، يوم ' + i.day } : { c: 'l', t: '✓ بتقع في إجازتك، يوم ' + i.day };
+}
 
 function EvRow({ s, e, del, off, onOk, onDel, onEdit }) {
-  const d = toN(e.date), i = info(s, d);
+  const d = toN(e.date), i = status(s, d), p = pill(i);
   return (
     <div className="card">
       <b>{e.title}</b>
       <div className="mut">{short(d)}{hijriOk ? '، ' + hLabel(d, off) : ''}</div>
       {e.h && <div className="chg"><span>⚠ تاريخ هجري تقريبي، راجعه بعد إعلان الرؤية</span></div>}
-      <span className={'pill ' + (i.work ? 'w' : 'l')}>{i.work ? '⚠ بتقع في الشغل، يوم ' + i.day : '✓ بتقع في إجازتك، يوم ' + i.day}</span>
+      <span className={'pill ' + p.c}>{p.t}</span>
       {e.chg && <div className="chg"><span>⚠ اتغيّرت بعد التعديل، كانت {e.chg}</span><button className="btn ghost" onClick={() => onOk(e.id)}>تمام</button></div>}
       {del && <div style={{ marginTop: 8 }}><label className="mut">تعديل التاريخ</label><input type="date" value={e.date} onChange={(ev) => ev.target.value && onEdit(e.id, ev.target.value)} /></div>}
       {del && <button className="lnk" onClick={() => onDel(e.id)}>حذف المناسبة</button>}
@@ -26,14 +35,26 @@ function EvRow({ s, e, del, off, onOk, onDel, onEdit }) {
 function SetupForm({ ob, setOb, sheet, onGo, onCancel }) {
   const upd = (p) => setOb((o) => { const n = { ...o, ...p }; n.day = Math.min(n.day, n.n); return n; });
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const shift = ob.mode === 'shift';
   return (
     <>
-      <div className="card"><b>كام يوم شغل، وبعدها نفس العدد إجازة؟</b>
-        <div className="step"><button onClick={() => upd({ n: clamp(ob.n - 1, 1, 30) })} aria-label="أقل">−</button><b>{ob.n}</b><button onClick={() => upd({ n: clamp(ob.n + 1, 1, 30) })} aria-label="أكتر">+</button></div></div>
-      <div className="card"><b>النهارده أنت في:</b>
-        <div className="seg"><button className={ob.work ? 'on w' : ''} onClick={() => upd({ work: true })}>شغل</button><button className={ob.work ? '' : 'on l'} onClick={() => upd({ work: false })}>إجازة</button></div></div>
-      <div className="card"><b>يوم كام من {ob.work ? 'الشغل' : 'الإجازة'}؟</b>
-        <div className="step"><button onClick={() => upd({ day: clamp(ob.day - 1, 1, ob.n) })} aria-label="أقل">−</button><b>{ob.day}</b><button onClick={() => upd({ day: clamp(ob.day + 1, 1, ob.n) })} aria-label="أكتر">+</button></div></div>
+      <div className="card"><b>نظام شغلك إيه؟</b>
+        <div className="seg" style={{ flexDirection: 'column' }}>
+          <button className={shift ? '' : 'on a'} onClick={() => upd({ mode: 'stay' })}>نظام إقامة<span>أيام شغل وأيام إجازة، زي 5 و5</span></button>
+          <button className={shift ? 'on a' : ''} onClick={() => upd({ mode: 'shift' })}>نظام شيفت<span>24 ساعة شغل (9 ص لـ 9 ص) وبعدها راحة 48 ساعة</span></button>
+        </div></div>
+      {shift ? (
+        <div className="card"><b>اختار أي يوم بيبدأ فيه شيفت</b>
+          <p className="mut">قريب أو بعيد، مش فارق. التطبيق يكمّل الدورة (يوم الشيفت، يوم النزول، يوم إجازة) من اليوم ده.</p>
+          <input type="date" value={toS(ob.anchor)} onChange={(e) => e.target.value && upd({ anchor: toN(e.target.value) })} /></div>
+      ) : (<>
+        <div className="card"><b>كام يوم شغل، وبعدها نفس العدد إجازة؟</b>
+          <div className="step"><button onClick={() => upd({ n: clamp(ob.n - 1, 1, 30) })} aria-label="أقل">−</button><b>{ob.n}</b><button onClick={() => upd({ n: clamp(ob.n + 1, 1, 30) })} aria-label="أكتر">+</button></div></div>
+        <div className="card"><b>النهارده أنت في:</b>
+          <div className="seg"><button className={ob.work ? 'on w' : ''} onClick={() => upd({ work: true })}>شغل</button><button className={ob.work ? '' : 'on l'} onClick={() => upd({ work: false })}>إجازة</button></div></div>
+        <div className="card"><b>يوم كام من {ob.work ? 'الشغل' : 'الإجازة'}؟</b>
+          <div className="step"><button onClick={() => upd({ day: clamp(ob.day - 1, 1, ob.n) })} aria-label="أقل">−</button><b>{ob.day}</b><button onClick={() => upd({ day: clamp(ob.day + 1, 1, ob.n) })} aria-label="أكتر">+</button></div></div>
+      </>)}
       <div className="row">{sheet && <button className="btn ghost" onClick={onCancel}>إلغاء</button>}<button className="btn" onClick={onGo}>{sheet ? 'احفظ' : 'ابدأ'}</button></div>
     </>
   );
@@ -43,7 +64,7 @@ export default function App() {
   const [s, setS] = useState(load);
   const [tab, setTab] = useState('home');
   const [sheet, setSheet] = useState(null);
-  const [ob, setOb] = useState({ work: true, day: 1, n: 5 });
+  const [ob, setOb] = useState({ mode: 'stay', work: true, day: 1, n: 5, anchor: todayN() });
   const [k, setK] = useState(1);
   const [sel, setSel] = useState(null);
   const [my, setMy] = useState(() => { const d = new Date(todayN() * D); return { y: d.getUTCFullYear(), m: d.getUTCMonth() }; });
@@ -52,6 +73,7 @@ export default function App() {
   const [hm, setHm] = useState(false);
   const [hf, setHf] = useState(() => (hijriOk ? toHijri(todayN()) : { d: 1, m: 1, y: 1447 }));
   const [viaH, setViaH] = useState(false);
+  const [lv, setLv] = useState(() => ({ t: 'e', a: todayN(), n: 1 }));
   const [toast, setToast] = useState(null);
   const undo = useRef(null);
   const bk = useRef(null);
@@ -102,7 +124,11 @@ export default function App() {
     undo.current = s; setS(n); setSheet(null); setToast({ t: 'اتسجّل التأخير', u: true });
   };
   const doUndo = () => { if (undo.current) setS(undo.current); undo.current = null; setToast(null); };
-  const openSetup = () => { const i = info(s, todayN()); setOb({ work: i.work, day: Math.min(i.day, s.n), n: s.n }); setSheet('setup'); };
+  const openSetup = () => {
+    if (s.mode === 'shift') { setOb({ mode: 'shift', work: true, day: 1, n: 5, anchor: s.sh.anchor }); setSheet('setup'); return; }
+    const i = info(s, todayN());
+    setOb({ mode: 'stay', work: i.work, day: Math.min(i.day, s.n), n: s.n, anchor: todayN() }); setSheet('setup');
+  };
   const importEv = () => {
     try {
       const arr = JSON.parse(bk.current.value); let q = s.seq;
@@ -110,13 +136,21 @@ export default function App() {
       setS({ ...s, events, seq: q }); setToast({ t: 'اتستوردت ' + events.length + ' مناسبة' });
     } catch { setToast({ t: 'النص مش صحيح' }); }
   };
+  const setOff = (off, msg) => {
+    const n = { ...s, sh: { ...s.sh, off } };
+    n.events = s.events.map((e) => { const d = toN(e.date), a = status(s, d).kind, b = status(n, d).kind; return a !== b ? { ...e, chg: KIND[a][1].split(' (')[0] } : e; });
+    undo.current = s; setS(n); setSheet(null); setToast({ t: msg, u: true });
+  };
+  const delLeave = (r) => setOff(s.sh.off.filter((x) => x !== r), 'اتحذفت الإجازة');
+  const openLeave = () => { setLv({ t: 'e', a: todayN(), n: 1 }); setSheet('leave'); };
   const reset = () => { if (rs) { setS(null); setRs(false); } else setRs(true); };
 
   const t = todayN();
   const st = s.settings || {}, off = st.hOff || 0;
   const setSt = (p) => setS({ ...s, settings: { ...st, ...p } });
 
-  const home = () => {
+  const home = () => (s.mode === 'shift' ? homeShift() : homeStay());
+  const homeStay = () => {
     const i = info(s, t), c = cycleAt(s, t), left = i.pEnd - t + 1, o = t - c.start;
     const up = s.events.filter((e) => toN(e.date) >= t).sort(byDate).slice(0, 2);
     return (<>
@@ -137,7 +171,67 @@ export default function App() {
     </>);
   };
 
+  const homeShift = () => {
+    const i = status(s, t), now = new Date(), hr = now.getHours() + now.getMinutes() / 60;
+    const inSh = (isShift(s, t) && hr >= 9) || (isShift(s, t - 1) && hr < 9);
+    let nx = t; while (nx < t + 800 && !(isShift(s, nx) && (nx > t || hr < 9))) nx++;
+    const hrs = (nx - t) * 24 + 9 - hr;
+    const live = inSh ? 'أنت في الشيفت دلوقتي، بيخلص ' + (isShift(s, t) ? 'بكره' : 'النهارده') + ' الساعة 9 ص'
+      : 'الشيفت الجاي ' + short(nx) + ' الساعة 9 ص (' + (hrs < 48 ? 'بعد ' + Math.round(hrs) + ' ساعة' : after(nx - t)) + ')';
+    const [c, label] = KIND[i.kind];
+    const up = s.events.filter((e) => toN(e.date) >= t).sort(byDate).slice(0, 2);
+    return (<>
+      <h1 className="h">جدولي</h1>
+      <div className={'hero ' + (c === 'w' ? 'work' : c === 'o' ? 'out' : 'leave')}>
+        <div className="tag">النهارده</div>
+        <div className="big">{label.split(' (')[0]}</div>
+        <div className="rib">{Array.from({ length: 7 }, (_, x) => <i key={x} className={{ shift: 'rw', out: 'ro', rest: 'rl' }[shiftKind(s, t - 1 + x).kind] + (x < 1 ? ' p' : '') + (x === 1 ? ' t' : '')} />)}</div>
+        <div className="nx">{live}</div>
+        {hijriOk && <div className="mut">النهارده: {hLabel(t, off)} هـ</div>}
+      </div>
+      <div className="row"><button className="btn" onClick={() => go('cal')}>اختار تاريخ</button><button className="btn sec" onClick={openLeave}>سجّل غياب أو إجازة</button></div>
+      {up.length > 0 && <><h2 className="h2">مناسبات جاية</h2>{up.map((e) => <EvRow key={e.id} s={s} e={e} off={off} onOk={okEv} />)}</>}
+    </>);
+  };
+
+  const resultShift = (d) => {
+    const i = status(s, d), [c, label] = KIND[i.kind], ex = s.events.find((e) => toN(e.date) === d);
+    const hint = i.why ? WHY[i.why] + ': مفيش شغل' : { shift: 'الشيفت بيبدأ 9 ص وبيخلص 9 ص بكره', out: 'لسه مخلص شغل الصبح (لحد 9 ص) ومروح، وبعدها فاضي', rest: 'فاضي طول اليوم' }[i.kind];
+    return (
+      <div className={'hero ' + (c === 'w' ? 'work' : c === 'o' ? 'out' : 'leave')}>
+        <div className="tag">{short(d)}</div>
+        {hijriOk && <div className="mut">{hLabel(d, off)} هـ{d - t > 25 ? ' (تقريبي)' : ''}</div>}
+        <div className="big">{label.split(' (')[0]}</div>
+        <div>{hint}</div>
+        <div style={{ marginTop: 14 }}>{ex ? 'محفوظ كمناسبة: ' + ex.title
+          : <div className="row"><input value={evt} onChange={(e) => setEvt(e.target.value)} placeholder="اسم المناسبة" style={{ flex: 2 }} /><button className="btn" onClick={addEv}>احفظ المناسبة</button></div>}</div>
+      </div>
+    );
+  };
+
+  const leaveView = () => {
+    const b = lv.a + lv.n - 1, rng = { a: lv.a, b, t: lv.t }, n2 = { ...s, sh: { ...s.sh, off: [...s.sh.off, rng] } };
+    const lost = []; for (let d = lv.a; d <= b; d++) if (isShift(s, d)) lost.push(d);
+    let back = b + 1; while (back < b + 800 && !isShift(n2, back)) back++;
+    return (<>
+      <h2 className="h2" style={{ marginTop: 0 }}>سجّل غياب أو إجازة</h2>
+      <div className="card"><b>النوع</b>
+        <div className="seg"><button className={lv.t === 'e' ? 'on a' : ''} onClick={() => setLv({ ...lv, t: 'e', n: 1 })}>عارضة / طارئة</button><button className={lv.t === 'v' ? 'on a' : ''} onClick={() => setLv({ ...lv, t: 'v', n: 5 })}>إجازة سنوية</button></div></div>
+      <div className="card"><b>من تاريخ</b>
+        <input type="date" value={toS(lv.a)} onChange={(e) => e.target.value && setLv({ ...lv, a: toN(e.target.value) })} style={{ marginTop: 8 }} />
+        <b style={{ display: 'block', marginTop: 14 }}>كام يوم؟</b>
+        <div className="step"><button onClick={() => setLv({ ...lv, n: Math.max(1, lv.n - 1) })} aria-label="أقل">−</button><b>{lv.n}</b><button onClick={() => setLv({ ...lv, n: Math.min(60, lv.n + 1) })} aria-label="أكتر">+</button></div>
+        {lv.t === 'v' && <div className="row" style={{ marginTop: 10 }}>{[5, 10].map((x) => <button key={x} className="btn sec" onClick={() => setLv({ ...lv, n: x })}>{x} أيام</button>)}</div>}</div>
+      <ul className="pv">
+        <li>{lost.length ? 'الشيفتات اللي هتتلغي: ' + lost.map((d) => dm(d)).join('، ') : 'مفيش شيفت بيقع في الأيام دي'}</li>
+        <li>أول شيفت بعدها: {short(back)}</li>
+      </ul>
+      <div className="row"><button className="btn ghost" onClick={() => setSheet(null)}>إلغاء</button><button className="btn" onClick={() => setOff([...s.sh.off, rng], 'اتسجّل')}>سجّل</button></div>
+    </>);
+  };
+
   const result = (d) => {
+    if (s.mode === 'shift') return resultShift(d);
     const i = info(s, d), cur = cycleAt(s, t), conf = d < cur.start + 2 * cur.n, ex = s.events.find((e) => toN(e.date) === d);
     return (
       <div className={'hero ' + (i.work ? 'work' : 'leave')}>
@@ -164,11 +258,11 @@ export default function App() {
         {['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'].map((x) => <div key={x} className="wd">{x}</div>)}
         {Array.from({ length: off }, (_, x) => <div key={'o' + x} />)}
         {Array.from({ length: dim }, (_, x) => {
-          const d = first + x, i = info(s, d);
-          return <button key={d} aria-label={short(d)} onClick={() => { setSel(d); setViaH(false); }} className={'c ' + (i.work ? 'w' : 'l') + (d === t ? ' t' : '') + (d === sel ? ' s' : '') + (evd.has(d) ? ' e' : '')}>{x + 1}<small>{(i.work ? 'ش' : 'إ') + (st.hCells && hijriOk ? ' ' + toHijri(d, off).d : '')}</small></button>;
+          const d = first + x, i = status(s, d), kc = i.mode === 'shift' ? { shift: 'w ks', out: 'o', rest: 'l' }[i.kind] : i.work ? 'w' : 'l', ch = i.mode === 'shift' ? { shift: 'ش', out: 'ن', rest: 'إ' }[i.kind] : i.work ? 'ش' : 'إ';
+          return <button key={d} aria-label={short(d)} onClick={() => { setSel(d); setViaH(false); }} className={'c ' + kc + (d === t ? ' t' : '') + (d === sel ? ' s' : '') + (evd.has(d) ? ' e' : '')}>{x + 1}<small>{ch + (st.hCells && hijriOk ? ' ' + toHijri(d, off).d : '')}</small></button>;
         })}
       </div>
-      <div className="leg"><span><i style={{ background: 'var(--work)' }} />شغل (ش)</span><span><i style={{ background: 'var(--leave)' }} />إجازة (إ)</span><span>نقطة حمرا = مناسبة</span></div>
+      <div className="leg"><span><i style={{ background: 'var(--work)' }} />{s.mode === 'shift' ? 'يوم الشيفت (ش)' : 'شغل (ش)'}</span><span><i style={{ background: 'var(--leave)' }} />إجازة (إ)</span>{s.mode === 'shift' && <span><i style={{ background: 'var(--acc)' }} />يوم النزول (ن)</span>}<span>نقطة حمرا = مناسبة</span></div>
       {hijriOk && <div className="seg" style={{ margin: '4px 0 10px' }}><button className={hm ? '' : 'on a'} onClick={() => setHm(false)}>تاريخ ميلادي</button><button className={hm ? 'on a' : ''} onClick={() => setHm(true)}>تاريخ هجري</button></div>}
       {hm && hijriOk ? (
         <div style={{ marginBottom: 14 }}>
@@ -202,9 +296,14 @@ export default function App() {
       <p className="mut">النهارده: {hLabel(t, off)} هـ. لو مختلف عن المعلن عندك، صحّحه بيوم (+ يقدّمه، − يأخّره).</p>
       <div className="step"><button onClick={() => setSt({ hOff: Math.max(-1, off - 1) })} aria-label="يوم أقل">−</button><b>{off > 0 ? '+' + off : off}</b><button onClick={() => setSt({ hOff: Math.min(1, off + 1) })} aria-label="يوم أكتر">+</button></div>
       <label style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 14 }}><input type="checkbox" checked={!!st.hCells} onChange={(e) => setSt({ hCells: e.target.checked })} style={{ width: 22, height: 22 }} />اعرض اليوم الهجري في التقويم</label></div>}
+    {s.mode === 'shift' && <div className="card"><b>الغياب والإجازات</b>
+      {s.sh.off.length ? s.sh.off.slice().sort((a, b) => a.a - b.a).map((r, x) => (
+        <div key={x} className="chg" style={{ color: 'var(--tx)' }}><span>{WHY[r.t]}: {dm(r.a)}{r.b > r.a ? ' لحد ' + dm(r.b) : ''}</span><button className="btn ghost" onClick={() => delLeave(r)}>حذف</button></div>
+      )) : <p className="mut">مفيش غياب مسجّل.</p>}
+      <button className="btn sec" onClick={openLeave} style={{ width: '100%', marginTop: 10 }}>سجّل غياب أو إجازة</button></div>}
     <div className="card"><b>شرح التطبيق</b><p className="mut">شاشات سريعة تعرّفك التطبيق بيعمل إيه.</p>
       <button className="btn sec" onClick={() => setIntro(true)} style={{ width: '100%' }}>اعرض الشرح</button></div>
-    <div className="card"><b>ضبط الجدول من الأول</b><p className="mut">لو الأرقام مش مظبوطة، قول أنت النهارده في أنهي يوم وأنا أظبط الباقي. المناسبات بتفضل زي ما هي.</p>
+    <div className="card"><b>ضبط الجدول من الأول</b><p className="mut">لو الجدول مش مظبوط، أو عاوز تغيّر النظام (إقامة أو شيفت)، اضبطه من هنا. المناسبات بتفضل زي ما هي.</p>
       <button className="btn sec" onClick={openSetup} style={{ width: '100%' }}>صحّح النهارده</button></div>
     <div className="card"><b>نسخة احتياطية للمناسبات</b><p className="mut">انسخ النص ده واحفظه. ولصقه هنا بعدين يرجّع المناسبات.</p>
       <textarea ref={bk} key={JSON.stringify(s.events)} defaultValue={JSON.stringify(s.events.map((e) => ({ date: e.date, title: e.title })))} />
@@ -236,7 +335,7 @@ export default function App() {
     <div className="wrap">{views[tab]()}</div>
     <nav>{[['home', 'الرئيسية'], ['cal', 'التقويم'], ['ev', 'مناسباتي'], ['more', 'المزيد']].map(([key, l]) =>
       <button key={key} className={tab === key ? 'on' : ''} onClick={() => go(key)}>{l}</button>)}</nav>
-    {sheet && <div className="sheet"><div>{sheet === 'delay' ? delayView()
+    {sheet && <div className="sheet"><div>{sheet === 'delay' ? delayView() : sheet === 'leave' ? leaveView()
       : <><h2 className="h2" style={{ marginTop: 0 }}>ضبط الجدول</h2><SetupForm ob={ob} setOb={setOb} sheet onGo={obGo} onCancel={() => setSheet(null)} /></>}</div></div>}
     {upd}
     {toast && <div className="toast"><span>{toast.t}</span>{toast.u && <button onClick={doUndo}>تراجع</button>}</div>}
